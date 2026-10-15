@@ -228,7 +228,8 @@ impl<T: 'static> Store<T> {
         let mut this = Store::try_new(engine, data)?;
         let store = this.as_context_mut().0;
         store.rr.session = Some(session);
-        store.vm_store_context_mut().recording = 1;
+        // SAFETY: `recording` is only accessed by the thread running this store.
+        unsafe { *store.vm_store_context().recording.get() = 1 };
         Ok(this)
     }
 
@@ -243,7 +244,8 @@ impl<T: 'static> Store<T> {
         ensure!(store.rr.recording(), "store is not recording");
         let flushed = store.rr_flush();
         let session = store.rr.session.take().unwrap();
-        store.vm_store_context_mut().recording = 0;
+        // SAFETY: `recording` is only accessed by the thread running this store.
+        unsafe { *store.vm_store_context().recording.get() = 0 };
         if let Some(e) = session.failure {
             return Err(e);
         }
