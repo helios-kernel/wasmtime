@@ -167,6 +167,16 @@ macro_rules! declare_function_signatures {
 }
 wasmtime_environ::foreach_builtin_function!(declare_function_signatures);
 
+/// An explicit stack-limit check at the start of a function body: the chain
+/// of loads producing the limit, and what a failing check does.
+pub(crate) enum EntryStackCheck {
+    /// Call the `stack_limit_interrupt` builtin when the stack pointer is
+    /// below the limit (`VMStoreContext::stack_limit`, which a pending
+    /// stack-limit interruption raises to a sentinel), then resume. The
+    /// builtin delivers the interruption and traps on a real overflow.
+    Interruptible(VmctxLoadChain),
+}
+
 /// The `FuncEnvironment` implementation for use by the `ModuleEnvironment`.
 pub struct FuncEnvironment<'module_environment> {
     compiler: &'module_environment Compiler,
@@ -234,9 +244,13 @@ pub struct FuncEnvironment<'module_environment> {
 
     fuel_consumed: i64,
 
-    /// An explicit stack-limit check emitted at the start of the body when
-    /// resumable stack-limit interruption is enabled.
-    pub(crate) stack_limit_at_function_entry: Option<VmctxLoadChain>,
+    /// An explicit stack-limit check emitted at the start of the body.
+    ///
+    /// Typically the check resides in the `stack_limit` value of
+    /// `ir::Function`, which the ISA prologue checks. That check cannot
+    /// resume, so when resumable stack-limit interruption needs an entry
+    /// check it is emitted here instead, explicitly.
+    pub(crate) stack_limit_at_function_entry: Option<EntryStackCheck>,
 
     /// Function-local support for translating stack-switching operations.
     stack_switching: StackSwitchingSupport,
@@ -5875,15 +5889,15 @@ impl FuncEnvironment<'_> {
     pub fn before_translate_function(&mut self, builder: &mut FunctionBuilder) -> WasmResult<()> {
         // If an explicit stack limit is requested, emit one here at the start
         // of the function.
-        if let Some(limit) = self.stack_limit_at_function_entry.take() {
-            let vmctx = self.vmctx_val(&mut builder.cursor());
-            let limit = limit.emit(&mut builder.cursor(), vmctx);
-            let sp = builder.ins().get_stack_pointer(self.pointer_type());
-            // Function entries need a check of their own, not just loop
-            // headers: a tree of calls with no loops (f0 calls f1 ten
-            // times, f1 calls f2 ten times, ...) runs for time
-            // exponential in its size without reaching a back edge.
-            self.stack_limit_interrupt_branch(builder, sp, limit);
+        if let Some(check) = self.stack_limit_at_function_entry.take() {
+            match check {
+                EntryStackCheck::Interruptible(limit) => {
+                    let vmctx = self.vmctx_val(&mut builder.cursor());
+                    let limit = limit.emit(&mut builder.cursor(), vmctx);
+                    let sp = builder.ins().get_stack_pointer(self.pointer_type());
+                    self.stack_limit_interrupt_branch(builder, sp, limit);
+                }
+            }
         }
         self.update_state_slot_vmctx(builder);
 
