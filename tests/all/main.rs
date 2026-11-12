@@ -57,6 +57,7 @@ mod pulley;
 mod record_replay;
 mod relocs;
 mod stack_creator;
+mod stack_large_frame;
 mod stack_limit_interruption;
 mod stack_overflow;
 mod stack_reserve;
