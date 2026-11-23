@@ -250,6 +250,32 @@ macro_rules! foreach_builtin_function {
             // results in `values` if `succeeded`, or otherwise the error
             // that is being raised.
             rr_leave(vmctx: vmctx, call: u32, values: pointer, kind: u8, succeeded: u8) -> bool;
+
+            // Indexed linear-memory bulk operations that re-derive linear memory
+            // base pointers from `vmctx` after delivering a stack-limit
+            // interruption between chunks, keeping movable memories sound.
+            memory_copy_indexed(
+                vmctx: vmctx,
+                dst_mem: u32,
+                dst_off: size,
+                src_mem: u32,
+                src_off: size,
+                len: size
+            ) -> bool;
+            memory_fill_indexed(
+                vmctx: vmctx,
+                dst_mem: u32,
+                dst_off: size,
+                val: u32,
+                len: size
+            ) -> bool;
+            memory_init_indexed(
+                vmctx: vmctx,
+                dst_mem: u32,
+                dst_off: size,
+                src: pointer,
+                len: size
+            ) -> bool;
         }
     };
 }
